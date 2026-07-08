@@ -28,6 +28,11 @@ def static_checker(source: str) -> str:
     """Regex-based vulnerability scanner. Deterministic, testable without an LLM."""
     findings = []
     lines = source.splitlines()
+    weak_randomness_reported = False
+    game_parity_reported = False
+
+    if not re.search(r"\bpragma\s+solidity\b", source):
+        findings.append("L1: missing Solidity compiler pragma -> compiler version is not pinned")
 
     state_write_lines = [
         i for i, l in enumerate(lines, 1)
@@ -42,12 +47,30 @@ def static_checker(source: str) -> str:
                 findings.append(f"L{i}: external call before state update -> possible REENTRANCY (SWC-107)")
             if not re.search(r"(bool\s+\w+|require)\s*", line) and "=" not in line.split(".call")[0]:
                 findings.append(f"L{i}: low-level call return value UNCHECKED (SWC-104)")
+        if re.search(r"\.delegatecall\s*\(", line):
+            findings.append(f"L{i}: delegatecall to caller-controlled code/data -> possible arbitrary DELEGATECALL (SWC-112)")
         if "tx.origin" in line:
             findings.append(f"L{i}: tx.origin used for authorization (SWC-115)")
         if re.search(r"selfdestruct\s*\(", line):
             findings.append(f"L{i}: selfdestruct present (SWC-106)")
         if re.search(r"pragma solidity\s*\^?0\.[4-7]\.", line):
             findings.append(f"L{i}: outdated compiler pragma (SWC-103)")
+        if (
+            not weak_randomness_reported
+            and re.search(r"\b(blockhash|block\.timestamp|block\.difficulty|block\.prevrandao)\b", line)
+            and re.search(r"\b(random|guess|answer|keccak256)\b", source, re.IGNORECASE)
+        ):
+            findings.append(f"L{i}: predictable block data used as randomness -> weak randomness (SWC-120)")
+            weak_randomness_reported = True
+        if re.search(r"\w+\s*\(\s*msg\.sender\s*\)\s*\.\w+\s*\(", line):
+            findings.append(f"L{i}: external call to msg.sender-controlled contract -> phishing/drain pattern")
+        if (
+            not game_parity_reported
+            and re.search(r"players\s*\[\s*\w+\s*%\s*2\s*\]", line)
+            and re.search(r"players\s*\[\s*0\s*\]\.number\s*\+\s*players\s*\[\s*1\s*\]\.number", source)
+        ):
+            findings.append(f"L{i}: winner is derived from player-supplied parity -> predictable game outcome")
+            game_parity_reported = True
 
     return "\n".join(findings) if findings else "No issues flagged by static rules."
 

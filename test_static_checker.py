@@ -12,11 +12,19 @@ from audit_agent import static_checker, parse_action
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VAULT = os.path.join(HERE, "contracts", "vulnerable_vault.sol")
+SAMPLE_1 = os.path.join(HERE, "contracts", "muxiang_sample_1_tx_attack_wallet.sol")
+SAMPLE_2 = os.path.join(HERE, "contracts", "muxiang_sample_2_delegatecall_proxy.sol")
+SAMPLE_3 = os.path.join(HERE, "contracts", "muxiang_sample_3_weak_randomness.sol")
+SAMPLE_4 = os.path.join(HERE, "contracts", "muxiang_sample_4_odd_even.sol")
+
+
+def _read(path: str) -> str:
+    with open(path, encoding="utf-8") as f:
+        return f.read()
 
 
 def _vault_source() -> str:
-    with open(VAULT, encoding="utf-8") as f:
-        return f.read()
+    return _read(VAULT)
 
 
 # --- static_checker: it must flag each planted bug in vulnerable_vault.sol ---
@@ -55,6 +63,29 @@ contract Safe {
     }
 }"""
     assert static_checker(clean) == "No issues flagged by static rules."
+
+
+# --- Muxiang meeting samples: regression coverage for the next MVP demo ---
+
+def test_sample_1_flags_phishing_drain_pattern():
+    out = static_checker(_read(SAMPLE_1))
+    assert "phishing/drain pattern" in out
+
+
+def test_sample_2_flags_arbitrary_delegatecall():
+    out = static_checker(_read(SAMPLE_2))
+    assert "SWC-112" in out
+
+
+def test_sample_3_flags_weak_randomness():
+    out = static_checker(_read(SAMPLE_3))
+    assert "SWC-120" in out
+
+
+def test_sample_4_flags_missing_pragma_and_predictable_game():
+    out = static_checker(_read(SAMPLE_4))
+    assert "missing Solidity compiler pragma" in out
+    assert "predictable game outcome" in out
 
 
 # --- parse_action: must understand both tool-call formats ---
